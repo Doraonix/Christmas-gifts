@@ -7,7 +7,7 @@ Fonts (SIL Open Font License 1.1):
   - Cormorant Garamond   https://fonts.google.com/specimen/Cormorant+Garamond (tools/fonts/*.woff2)
 Usage: python3 tools/build.py /path/to/LXGWWenKai-Regular.ttf
 """
-import base64, io, os, sys
+import base64, io, os, re, sys
 from fontTools import subset
 from fontTools.ttLib import TTFont
 
@@ -18,7 +18,11 @@ WENKAI = sys.argv[1] if len(sys.argv) > 1 else os.path.join(ROOT, 'tools', 'font
 
 html = open(SRC, encoding='utf-8').read()
 ascii_chars = ''.join(chr(c) for c in range(0x20, 0x7f))
-chars = set(ascii_chars) | {c for c in html if ord(c) > 0x7f} | set(' ·—’“”…，。、：；！？（）')
+# 注释里的字不会显示：扫描字形前先去掉注释，免得字体子集白白变大
+scan = re.sub(r'/\*[\s\S]*?\*/', '', html)
+scan = re.sub(r'<!--[\s\S]*?-->', '', scan)
+scan = re.sub(r'(?m)(^|[;{}),\s])//[^\n]*', r'\1', scan)
+chars = set(ascii_chars) | {c for c in scan if ord(c) > 0x7f} | set(' ·—’“”…，。、：；！？（）')
 
 def sub(path, text, **kw):
     opts = subset.Options()
