@@ -531,7 +531,7 @@ const float KP=2.2, KB=1.25;
 const vec2 D=vec2(.5,.8660254), N=vec2(-.8660254,.5), DI=vec2(-.5,.8660254), NI=vec2(-.8660254,-.5);
 vec2 fold(vec2 p){float r=length(p);float a=atan(p.y,p.x);a=mod(a+.5235988,1.0471976)-.5235988;a=abs(a);return r*vec2(cos(a),sin(a));}
 float hexr(vec2 q){return dot(q,vec2(.8660254,.5))/.8660254;}
-float bev(float sd,float w){return smoothstep(0.,min(.0085,w*.85),-sd);}
+float bev(float sd,float w){return smoothstep(0.,min(.0042,w*.42),-sd);}
 float S_sd,S_pin,S_pn,S_sdn,S_h,S_rib;
 void add(float sd,float path,float h,float rib){
   if(sd<S_sdn){S_sdn=sd;S_pn=path;}
@@ -543,8 +543,8 @@ void seg(vec2 q,vec2 o,vec2 d,vec2 n,float L,float w0,float p0,float hb,float hr
   vec2 v=q-o;float s=dot(v,d),r=abs(dot(v,n));
   float w=w0*mix(1.,.5,clamp(s/L,0.,1.));
   float sd=max(r-w,-s);sd=max(sd,(s-L)*.5+r*.8660254);
-  float rib=pow(clamp(1.-r/w,0.,1.),1.5);
-  add(sd,p0+KB*max(s,0.)+KP*r,(hb+hr*rib)*bev(sd,w),rib);
+  float rib=pow(clamp(1.-r/w,0.,1.),2.6);
+  add(sd,p0+KB*max(s,0.)+KP*r,(hb+hr*.6*rib)*bev(sd,w),rib);
 }
 void field(vec2 p){
   S_sd=1e3;S_pin=1e3;S_pn=0.;S_sdn=1e3;S_h=0.;S_rib=0.;
@@ -565,9 +565,9 @@ void field(vec2 p){
     float w=W0*mix(1.,.62,f);
     float sd=max(y-w,Rc*.55-x);
     sd=max(sd,(x-La)*.5+y*.8660254);
-    float rib=pow(clamp(1.-y/w,0.,1.),1.5);
-    float band=.06*sin(x*170.)*smoothstep(.3,.9,rib);
-    add(sd,x+KP*y,(.34+.56*rib+band)*bev(sd,w),rib);
+    float rib=pow(clamp(1.-y/w,0.,1.),2.6);
+    float band=.035*sin(x*170.)*smoothstep(.3,.9,rib)+.05*exp(-sq((y-w*.55)/.0016));
+    add(sd,x+KP*y,(.34+.3*rib+band)*bev(sd,w),rib);
   }
   {
     vec2 c=vec2(La-Rt*.55,0.);
@@ -620,25 +620,34 @@ layout(location=0) out vec4 oFar;
 layout(location=1) out vec4 oNear;
 uniform vec2 uRes;
 uniform float uM,uHz,uMs;
-uniform vec4 uCab[12];
+uniform vec4 uCab[24];
+uniform vec4 uCabF[24];
 uniform int uNC;
-uniform vec4 uLt[40];
-uniform int uNL;
 uniform vec4 uPine[5];
-uniform vec4 uSm[24];
+uniform vec4 uSm[16];
 uniform int uNS;
 ${GLSL_NOISE}
 float PX;
-float rFar(float x){return (-.045-.21*pow(ridge(x*.72+4.2),1.6))*uMs;}
-float rMid(float x){return (-.018-.12*pow(ridge(x*1.3+13.7),1.5))*uMs;}
-float rfbm(vec2 p){float s=0.,a=.5;for(int i=0;i<5;i++){float n=1.-abs(n2(p)*2.-1.);s+=a*n*n;p=mat2(1.6,1.2,-1.2,1.6)*p+1.7;a*=.5;}return s;}
-float dy(int i,float x){
-  if(i==0)return .034+.008*sin(x*5.3+1.)+.005*n1(x*11.);
-  if(i==1)return .07+.02*sin(x*3.1+2.4)+.01*n1(x*7.+3.);
-  if(i==2)return .135+.04*sin(x*2.2+.3)+.016*n1(x*5.+9.);
-  if(i==3)return .25+.065*sin(x*1.5+4.1)+.024*n1(x*3.+1.);
-  return .44+.09*sin(x*1.1+2.)+.034*n1(x*2.+5.);
+/* 统一光照：月亮在画面左上方略偏后；天空环境光从上，雪地反光从下 */
+const vec3 LD=vec3(-.823,.527,.211);
+const vec3 MOON=vec3(.27,.30,.39);
+const vec3 SKYA=vec3(.034,.045,.080);
+const vec3 BNC=vec3(.018,.022,.034);
+const vec3 WARM=vec3(1.,.46,.17);
+const vec3 SNOW=vec3(.86,.9,.97);
+const vec2 DH=vec2(.969,-.248);
+const float TANE=.62;
+vec4 over(vec4 a,vec4 b){return a+b*(1.-a.a);}
+vec3 lit(vec3 alb,vec3 n,float sh,float ao){
+  return alb*(MOON*max(dot(n,LD),0.)*sh+(SKYA*(.55+.45*n.y)+BNC*(.5-.5*n.y))*ao);
 }
+vec3 snowLit(vec3 n,float sh,float ao){
+  float w=max((dot(n,LD)+.2)/1.2,0.);
+  return SNOW*(MOON*w*sh+(SKYA*(.62+.38*n.y)+BNC*(.5-.5*n.y))*ao);
+}
+float box(vec2 p,vec2 b,float px){vec2 d=abs(p)-b;float s=length(max(d,0.))+min(max(d.x,d.y),0.);return smoothstep(px,-px,s);}
+
+/* —— 天空 —— */
 vec3 sky(vec2 P){
   float top=-uHz/uM;
   float s=clamp(P.y/top,0.,1.);
@@ -653,26 +662,97 @@ vec3 sky(vec2 P){
   c+=vec3(.028,.034,.052)*cl;
   return c;
 }
-vec3 mtn(vec2 P,float top,float slope,float seed,float sc){
-  float d=max(P.y-top,0.);
-  vec2 q=vec2(P.x*3.4*sc+seed,P.y*4.6*sc);
-  float e=.02;
-  float h0=rfbm(q),hx=rfbm(q+vec2(e,0)),hy=rfbm(q+vec2(0,e));
-  vec2 gr=vec2(h0-hx,h0-hy)/e;
-  float crest=exp(-d*9./sc);
-  float streak=n2(vec2(P.x*90.*sc+seed,d*9.));
-  vec3 n=normalize(vec3(gr.x*.08+slope*1.25*crest+(streak-.5)*.25,gr.y*.06-.2,1.));
-  vec3 L=normalize(vec3(-.78,-.5,.42));
-  float dif=clamp(dot(n,L),0.,1.);
-  float steep=length(gr);
-  float rock=smoothstep(1.2,2.2,steep)*smoothstep(.02,.07,d);
-  vec3 lit=vec3(.15,.18,.27),shd=vec3(.03,.042,.08),rk=vec3(.014,.018,.034);
-  vec3 col=mix(shd,lit,pow(dif,1.25));
-  col=mix(col,rk,rock*(.35+.5*(1.-dif)));
-  col*=1.-.5*smoothstep(.02/sc,.16/sc,d);
-  col+=lit*.5*exp(-d/.0028)*smoothstep(.15,.6,dif);
-  return col;
+
+/* —— 远山：真实的高度场光线步进（侵蚀地形、岩石与积雪、软阴影、大气透视） —— */
+vec3 noised(vec2 x){
+  vec2 i=floor(x),f=fract(x);
+  vec2 u=f*f*f*(f*(f*6.-15.)+10.);
+  vec2 du=30.*f*f*(f*(f-2.)+1.);
+  float a=h21(i),b=h21(i+vec2(1,0)),c=h21(i+vec2(0,1)),d=h21(i+vec2(1,1));
+  float k1=b-a,k2=c-a,k4=a-b-c+d;
+  return vec3(a+k1*u.x+k2*u.y+k4*u.x*u.y,du*(vec2(k1,k2)+k4*u.yx));
 }
+const mat2 MR=mat2(1.6,-1.2,1.2,1.6);
+float ero(vec2 q,int oc){
+  float a=0.,b=.5;vec2 d=vec2(0);
+  for(int i=0;i<11;i++){
+    if(i>=oc)break;
+    vec3 n=noised(q);
+    d+=n.yz;
+    a+=b*n.x/(1.+dot(d,d));
+    b*=.5;q=MR*q;
+  }
+  return a;
+}
+float terr(vec2 p,int oc){
+  float z=p.y;
+  float e=ero(p*.12+vec2(7.3,1.9),oc);
+  float mass=n2(vec2(p.x*.045+2.7,z*.035+.4));
+  float foot=smoothstep(3.2,6.5,z);
+  float rng=smoothstep(8.,19.,z);
+  float h=foot*(.06+.95*e)+rng*(.25+(3.2+5.5*mass)*e*e);
+  return h*uMs;
+}
+vec4 mountains(vec2 P,vec3 skyc){
+  vec3 ro=vec3(0.,.03,0.);
+  vec3 rd=normalize(vec3(P.x,-P.y,1.));
+  float t=3.,tp=3.,mr=1e9,tm=0.;bool hit=false,out_=false;
+  for(int i=0;i<300;i++){
+    vec3 p=ro+rd*t;
+    if(p.y>9.*uMs||t>170.){out_=true;break;}
+    float dh=p.y-terr(p.xz,8);
+    float r=dh/(t*PX);
+    if(r<mr){mr=r;tm=t;}
+    if(dh<0.){hit=true;break;}
+    tp=t;
+    t+=max(dh*.42,t*PX*.9);
+  }
+  if(!hit&&!out_&&mr<3.){hit=true;tp=t;}
+  float cov=1.;
+  if(hit){
+    float a=tp,b=t;
+    for(int i=0;i<8;i++){float m=.5*(a+b);vec3 p=ro+rd*m;if(p.y-terr(p.xz,8)<0.)b=m;else a=m;}
+    t=b;
+  }else{
+    cov=clamp(1.-mr,0.,1.);t=tm;
+    if(cov<=0.)return vec4(0);
+  }
+  vec3 pos=ro+rd*t;
+  float fp=t*PX;
+  int oc=int(clamp(log2(8.3/(fp*2.5)),4.,11.));
+  float ep=max(fp*.7,.0015);
+  vec2 xz=pos.xz;
+  vec3 n=normalize(vec3(terr(xz-vec2(ep,0),oc)-terr(xz+vec2(ep,0),oc),2.*ep,terr(xz-vec2(0,ep),oc)-terr(xz+vec2(0,ep),oc)));
+  float sh=1.,tt=.04;
+  for(int i=0;i<44;i++){
+    vec3 q=pos+LD*tt;
+    float d=q.y-terr(q.xz,6);
+    sh=min(sh,9.*d/tt);
+    if(sh<.004||q.y>9.*uMs)break;
+    tt+=clamp(d*.5,.025,.7);
+  }
+  sh=clamp(sh,0.,1.);sh=sh*sh*(3.-2.*sh);
+  float alt=pos.y/uMs;
+  float nn=fbm(xz*1.3+3.);
+  float streak=n2(vec2(xz.x*9.,xz.y*9.)+n.xz*3.);
+  float snow=smoothstep(.46,.7,n.y+(nn-.5)*.32+(streak-.5)*.18+.06*smoothstep(1.5,3.5,alt));
+  vec3 rockA=mix(vec3(.030,.030,.034),vec3(.055,.050,.048),nn);
+  float ao=.55+.45*smoothstep(-.2,.6,n.y);
+  vec3 col=mix(lit(rockA,n,sh,ao),snowLit(n,sh,ao),snow);
+  /* 山脚的针叶林：暗色带雪点 */
+  float fo=(1.-smoothstep(.95,1.55,alt+(nn-.5)*.5))*smoothstep(.12,.45,n.y)*smoothstep(3.,5.5,t);
+  float tr=fbm(xz*16.+7.);
+  vec3 fcol=mix(lit(vec3(.03,.045,.04),n,sh,ao),snowLit(n,sh,ao)*.8,.06+.3*smoothstep(.45,.85,tr));
+  col=mix(col,fcol,fo*.92);
+  /* 大气透视：越远越接近天色、对比越低 */
+  float fog=1.-exp(-t*.034);
+  col=mix(col,mix(skyc,vec3(.05,.062,.105),.55)*1.06+vec3(.003,.005,.01),fog);
+  float mist=exp(-max(alt,0.)/.22)*smoothstep(3.,10.,t)*.3;
+  col=mix(col,vec3(.055,.066,.11),mist*.8);
+  return vec4(col,cov);
+}
+
+/* —— 远处两排森林（远景，简化，带雾） —— */
 float trees(vec2 P,float base,float cw,float hmin,float hmax,float seed,out float frost){
   float cov=0.;frost=0.;
   float ci=floor(P.x/cw);
@@ -689,114 +769,478 @@ float trees(vec2 P,float base,float cw,float hmin,float hmax,float seed,out floa
     float dx=P.x-cx;
     float a=smoothstep(w+PX,w-PX,abs(dx));
     cov=max(cov,a);
-    frost=max(frost,a*smoothstep(-w*.2,-w,dx)*smoothstep(.75,.2,tier)*.8);
+    frost=max(frost,a*smoothstep(w*.1,-w*.8,dx)*smoothstep(.85,.25,tier));
   }
   return cov;
 }
-vec4 pine(vec2 P,vec4 pr,float seed,float pxs){
-  float H=pr.z,W=pr.w*H;
-  float f=(pr.y-P.y)/H;
-  if(f<-.02||f>1.02)return vec4(0);
-  float x=P.x-pr.x;
-  float nt=floor(10.+H*9.);
-  float fi=f*nt+.37*sin(f*9.+seed);
-  float tier=floor(fi),s=fract(fi);
-  float rnd=h11(tier*1.7+seed);
-  float env=W*pow(clamp(1.-f,0.,1.),.9)*(.9+.2*rnd);
-  float side=x<0.?-1.:1.;
-  float rs2=h11(tier*3.3+seed+side);
-  float tip=env*(.92+.16*rs2);
-  float tw=tip*(1.-.52*pow(s,.75));
-  float ax=abs(x);
-  float edge=tw+(n2(vec2(ax/W*14.,fi*3.+seed))-.5)*.05*env;
-  float a=smoothstep(edge+pxs,edge-pxs,ax);
-  float trunk=smoothstep(W*.04+pxs,W*.04-pxs,ax)*step(f,.2);
-  a=max(a,trunk);
-  a*=smoothstep(1.02,.97,f);
-  float th=env*(.06+.05*n2(vec2(ax/W*20.,tier+seed)));
-  float sn=smoothstep(th,th*.3,edge-ax)*smoothstep(.12,.4,s)*smoothstep(.05,.35,ax/max(env,1e-4));
-  sn*=smoothstep(.25,.6,n2(vec2(x/W*26.,P.y/H*60.+seed)));
-  sn=max(sn,smoothstep(.9,.99,s)*smoothstep(.25,.6,ax/max(env,1e-4))*.7);
-  sn*=1.-trunk;
-  float lit=x<0.?1.:.45;
-  vec3 c=vec3(.006,.008,.015)+vec3(.006,.008,.012)*n2(vec2(x/W*60.,P.y/H*90.));
-  c=mix(c,vec3(.17,.195,.28)*lit,clamp(sn,0.,1.)*.9);
+
+/* —— 地面阴影（在地面坐标里投影，透视自然） —— */
+float treeShadow(vec2 G,vec4 pr){
+  float y0=max(pr.y,.004);
+  vec2 r=G-vec2(pr.x,1.)/y0;
+  float hw=pr.z/y0,ww=pr.w*pr.z/y0;
+  float al=dot(r,DH),pe=dot(r,vec2(-DH.y,DH.x));
+  float f=al*TANE/hw;
+  if(f<-.05||f>1.05)return 0.;
+  float nW=floor(10.+16.*clamp(pr.z/.6,0.,1.));
+  float hwid=ww*(pow(max(1.-f,0.),.9)*(.74+.34*(n1(f*nW*1.3+pr.x*40.)-.5))+.04);
+  float pen=.04*ww+al*.07;
+  return smoothstep(hwid+pen,hwid-pen,abs(pe))*smoothstep(-.05,.03,f);
+}
+float cabShadow(vec2 G,vec4 cb,vec4 cf){
+  float y0=cb.y,wW=cb.z/y0;
+  float fs=cf.x>.5?-1.:1.;
+  vec2 r=G-(vec2(cb.x,1.)/y0+vec2(-fs*.25*wW,.35*wW));
+  float al=dot(r,DH),pe=dot(r,vec2(-DH.y,DH.x));
+  float len=.85*wW/TANE;
+  float wid=.5*wW*(1.-.5*clamp(al/len,0.,1.));
+  return smoothstep(len,len*.7,al)*smoothstep(-.4*wW,-.1*wW,al)*smoothstep(wid+.08*wW,wid-.08*wW,abs(pe));
+}
+
+/* —— 木屋：3/4 视角，原木墙、角部木头截面、山墙竖板、带窗框和窗棂的暖光窗、
+        厚积雪屋顶（侧面雪层、檐口雪檐和冰凌）、烟囱、墙根雪堆 —— */
+const float CHW=.56,CRH=.44,CSD=.62,CK=.07,COV=.09,CTS=.085;
+vec3 logWall(vec2 uv,float lh,vec3 n,float sh,float seed,float px){
+  float j=floor(uv.y/lh),t=fract(uv.y/lh);
+  float hj=h11(j*3.7+seed);
+  vec3 alb=mix(vec3(.075,.045,.028),vec3(.10,.064,.040),hj);
+  alb*=.8+.4*n2(vec2(uv.x*38.+j*5.,j*7.));
+  float ny=(t-.5)*1.6;
+  vec3 nn=normalize(n+vec3(0.,ny,0.));
+  vec3 c=lit(alb,nn,sh,.85);
+  float gap=smoothstep(.16+px/lh,.0,t)+smoothstep(.9-px/lh,1.,t);
+  c*=1.-.65*clamp(gap,0.,1.);
+  float sn=step(.72,h11(j*9.1+seed))*smoothstep(.16,.24,t)*smoothstep(.36,.26,t)*smoothstep(.3,.7,n2(vec2(uv.x*14.,j)));
+  c=mix(c,snowLit(vec3(n.x*.3,.9,-.4),sh,.8),sn*.8);
+  return c;
+}
+vec4 winQ(vec2 lp,vec2 hs,float on,float px,out vec3 glow){
+  // lp：相对窗中心（木屋单位），hs：半宽高
+  glow=vec3(0);
+  vec2 q=lp/hs;
+  float fr=box(lp,hs+vec2(.022),px);
+  if(fr<=0.&&(lp.y>-hs.y-.06||abs(lp.x)>hs.x+.06))return vec4(0);
+  float gl=box(lp,hs,px);
+  vec3 inner=WARM*on*(.62+.38*(1.-q.y*q.y))*(.85+.15*(1.-abs(q.x)))*vec3(1.,1.02,1.08);
+  inner=mix(vec3(.004,.006,.012),inner,on);
+  float mull=max(box(vec2(lp.x,lp.y),vec2(.011,hs.y),px),box(vec2(lp.x,lp.y+hs.y*.1),vec2(hs.x,.011),px));
+  vec3 wood=vec3(.05,.03,.02)*(.4+on*.9);
+  vec3 c=mix(wood,inner,gl*(1.-mull));
+  c=mix(c,wood*.6,mull*gl*.0);
+  float a=fr;
+  /* 窗台上的雪 */
+  float sill=box(lp-vec2(0.,-hs.y-.034),vec2(hs.x+.04,.018),px);
+  vec3 sc=snowLit(vec3(0.,.8,-.6),.6,.8)+WARM*on*.08;
+  c=mix(c,sc,sill);a=max(a,sill);
+  glow=WARM*on;
   return vec4(c*a,a);
 }
+vec4 cabin(vec2 P,vec4 cb,vec4 cf,out float warmAt){
+  warmAt=0.;
+  float w=cb.z,fs=cf.x>.5?-1.:1.;
+  vec2 q=vec2((P.x-cb.x)/w*fs+.5,(cb.y-P.y)/w);
+  float px=PX/w;
+  if(q.x<-.9||q.x>1.25||q.y<-.12||q.y>1.32)return vec4(0);
+  float seed=cb.w*91.;
+  vec3 nF=vec3(fs*.3,0.,-.954),nS=vec3(-fs*.954,0.,-.3),nR=normalize(vec3(-fs*.62,.75,-.2));
+  float shF=1.,shS=1.;
+  vec4 acc=vec4(0);
+  float lh=CHW/7.;
+  /* 窗与暖光（先算出位置，墙面受光要用） */
+  vec2 w1=cf.y>1.5?vec2(.27,.29):vec2(.5,.29);
+  vec2 w2=vec2(.73,.29);
+  vec2 hsF=cf.y>1.5?vec2(.085,.11):vec2(.11,.11);
+  float m=cf.w;
+  float on1=mod(m,2.),on2=mod(floor(m/2.),2.),onS=mod(floor(m/4.),2.),onG=mod(floor(m/8.),2.);
+  float gW=step(.5,cf.z-floor(cf.z/2.)*2.);
+  float chim=step(2.,cf.z);
+  /* 侧墙 */
+  float vs=q.y-CK*(-q.x);
+  if(q.x<0.&&q.x>-CSD&&vs>-.02&&vs<CHW){
+    float a=smoothstep(-CSD-px,-CSD+px,q.x)*smoothstep(px,-px,q.x)*smoothstep(CHW+px,CHW-px,vs);
+    vec3 c=logWall(vec2(-q.x,vs),lh,nS,shS,seed+3.,px);
+    /* 屋檐下的阴影 */
+    c*=1.-.7*smoothstep(CHW-.16,CHW-.02,vs);
+    vec2 sw=vec2(-.31,.29);
+    vec3 g;vec4 wn=winQ(vec2(q.x-sw.x,vs-sw.y)*vec2(.8,1.),vec2(.07,.1),onS,px,g);
+    float d=length((vec2(q.x,vs)-sw)/vec2(.3,.26));
+    c+=vec3(.06,.04,.026)*WARM*onS*exp(-d*d*1.6)*.9;
+    c=mix(c,wn.rgb/max(wn.a,1e-3),wn.a);
+    acc=over(vec4(c*a,a),acc);
+  }
+  /* 正面山墙 */
+  float gab=CHW+CRH*(1.-abs(2.*q.x-1.));
+  if(q.x>-.01&&q.x<1.01&&q.y>-.02&&q.y<gab+.01){
+    float a=smoothstep(-px,px,q.x)*smoothstep(1.+px,1.-px,q.x)*smoothstep(gab+px,gab-px,q.y);
+    vec3 c;
+    if(q.y<CHW)c=logWall(q,lh,nF,shF,seed,px);
+    else{
+      float bd=fract(q.x/.075);
+      vec3 alb=vec3(.07,.044,.03)*(.85+.3*h11(floor(q.x/.075)+seed));
+      c=lit(alb,nF,shF,.8)*(1.-.5*smoothstep(.12,0.,bd)-.3*smoothstep(.88,1.,bd));
+      c*=1.-.6*smoothstep(gab-.12,gab-.01,q.y);
+    }
+    float d1=length((q-w1)/vec2(.34,.3)),d2=length((q-w2)/vec2(.34,.3));
+    c+=vec3(.06,.04,.026)*WARM*(on1*exp(-d1*d1*1.6)+(cf.y>1.5?on2*exp(-d2*d2*1.6):0.));
+    vec3 g;vec4 wn=winQ(q-w1,hsF,on1,px,g);
+    c=mix(c,wn.rgb/max(wn.a,1e-3),wn.a);
+    if(cf.y>1.5){wn=winQ(q-w2,hsF,on2,px,g);c=mix(c,wn.rgb/max(wn.a,1e-3),wn.a);}
+    if(gW>.5){wn=winQ(q-vec2(.5,.73),vec2(.05,.055),onG,px,g);c=mix(c,wn.rgb/max(wn.a,1e-3),wn.a);}
+    acc=over(vec4(c*a,a),acc);
+  }
+  /* 角部原木截面 */
+  for(int s=0;s<2;s++){
+    float cx=s==0?1.025:-.02;
+    float j=floor(q.y/lh);
+    if(j<0.||j>6.)continue;
+    vec2 d=vec2(q.x-cx,q.y-(j+.5)*lh);
+    float r=lh*.48;
+    float a=smoothstep(r+px,r-px,length(d*vec2(1.3,1.)));
+    if(a<=0.)continue;
+    vec3 alb=vec3(.13,.09,.06)*(.85+.15*sin(length(d)*260.));
+    vec3 c=lit(alb,s==0?nF:nS,s==0?shF:shS,.9);
+    acc=over(vec4(c*a,a),acc);
+  }
+  /* 屋顶积雪：屋面 + 正面雪层断面 + 右侧檐 + 屋脊 + 檐口雪檐 + 冰凌 */
+  vec2 A=vec2(.5,CHW+CRH),B=vec2(-COV,CHW-COV*CRH/.5),E=vec2(1.+COV,B.y);
+  vec2 R=vec2(-(CSD+COV*.8),CK*(CSD+COV*.8));
+  vec2 BA=B-A;
+  float det=BA.x*R.y-BA.y*R.x;
+  vec2 qq=q-A-vec2(0.,CTS);
+  float ra=(qq.x*R.y-qq.y*R.x)/det,rb=(BA.x*qq.y-BA.y*qq.x)/det;
+  float lump=n2(vec2(ra*9.,rb*5.)+seed);
+  /* 屋面 */
+  if(ra>-.05&&ra<1.08&&rb>-.05&&rb<1.05){
+    float a=smoothstep(-.0,.02,ra)*smoothstep(1.06,1.0,ra)*smoothstep(-.02,.01,rb)*smoothstep(1.03,.98,rb);
+    vec3 n=normalize(nR+vec3(0.,(lump-.5)*.25,0.)+vec3(fs*.3,.0,0.)*smoothstep(.12,0.,ra));
+    float ao=.85+.15*smoothstep(0.,.3,ra);
+    vec3 c=snowLit(n,1.,ao);
+    c+=vec3(.05,.06,.08)*smoothstep(.08,0.,ra)*.6;
+    acc=over(vec4(c*a,a),acc);
+  }
+  /* 正面雪层断面（左坡） */
+  {
+    float a0=(q.x-A.x)/(B.x-A.x);
+    if(a0>-.02&&a0<1.04){
+      float base=A.y+a0*(B.y-A.y);
+      float s=q.y-base;
+      float th=CTS*(1.+.25*(n1(a0*7.+seed)-.5));
+      float a=smoothstep(-px,px,s+.005)*smoothstep(th+px,th-px,s)*smoothstep(1.04,1.,a0);
+      if(a>0.){
+        float k=s/th;
+        vec3 n=normalize(nF+vec3(0.,(k-.4)*1.4,0.));
+        vec3 c=snowLit(n,shF,.8);
+        acc=over(vec4(c*a,a),acc);
+      }
+    }
+  }
+  /* 右坡的雪层断面 */
+  {
+    float a0=(q.x-A.x)/(E.x-A.x);
+    if(a0>-.02&&a0<1.04){
+      float base=A.y+a0*(E.y-A.y);
+      float s=q.y-base;
+      float th=CTS*(1.+.25*(n1(a0*7.+seed+5.)-.5));
+      float a=smoothstep(-px,px,s+.005)*smoothstep(th+px,th-px,s)*smoothstep(1.04,1.,a0);
+      vec3 n=normalize(nF+vec3(fs*.25,(s/th-.4)*1.4,0.));
+      vec3 c=snowLit(n,shF,.8);
+      /* 檐下暗线 */
+      float under=smoothstep(.0,-.03,s)*smoothstep(-.06,-.03,s);
+      acc=over(vec4(c*a,a),acc);
+      acc.rgb*=1.-.5*under*step(0.,a0)*step(a0,1.);
+    }
+  }
+  /* 侧檐雪檐与冰凌 */
+  {
+    float b0=(q.x-B.x)/R.x;
+    if(b0>-.02&&b0<1.02){
+      float ev=B.y+b0*R.y;
+      float lip=.035+.02*n1(b0*14.+seed);
+      float s=ev-q.y;
+      float a=smoothstep(-.01,0.,s+.012)*smoothstep(lip+px,lip-px,s)*smoothstep(-.02,.01,b0)*smoothstep(1.02,.98,b0);
+      vec3 n=normalize(vec3(-fs*.5,-(s/lip)*.8+.3,-.6));
+      vec3 c=snowLit(n,shS,.75);
+      acc=over(vec4(c*a,a),acc);
+      float ix=b0*R.x/.045;
+      float ii=floor(ix),fi=fract(ix);
+      float hi=h11(ii*5.3+seed);
+      float L=(.03+.11*hi*hi)*step(.35,h11(ii*2.1+seed));
+      float yy=(s-lip*.8)/max(L,1e-4);
+      float wdt=.010*(1.-clamp(yy,0.,1.));
+      float ic=smoothstep(wdt+px*.7,wdt-px*.7,abs(fi-.5)*.045)*step(0.,yy)*step(yy,1.)*step(0.,b0)*step(b0,1.);
+      vec3 icc=snowLit(vec3(-fs*.7,.2,-.7),shS,.9)*.9+WARM*onS*.05;
+      acc=over(vec4(icc*ic*.85,ic*.85),acc);
+    }
+  }
+  /* 屋脊的雪 */
+  {
+    vec2 A2=A+vec2(0.,CTS);
+    float b0=(q.x-A2.x)/R.x;
+    if(b0>-.03&&b0<1.02){
+      float rv=A2.y+b0*R.y;
+      float s=q.y-rv;
+      float th=.03*(1.+.4*n1(b0*10.+seed));
+      float a=smoothstep(th+px,th-px,s)*smoothstep(-.025,-.01,s)*smoothstep(-.03,.0,b0)*smoothstep(1.02,.97,b0);
+      vec3 n=normalize(vec3(-fs*.3,.95,-.3));
+      acc=over(vec4(snowLit(n,1.,.95)*a,a),acc);
+    }
+  }
+  /* 烟囱 */
+  if(chim>.5){
+    vec2 cp=A+BA*.32+R*.62;
+    float top=cp.y+.2;
+    vec2 d=q-vec2(cp.x,0.);
+    float a=box(vec2(d.x,q.y-(cp.y+top)*.5+.02),vec2(.045,(top-cp.y)*.5+.02),px);
+    float side=box(vec2(d.x+.065,q.y-(cp.y+top)*.5+.02-.004),vec2(.022,(top-cp.y)*.5+.02),px);
+    if(a+side>0.){
+      float st=n2(vec2(floor(q.x/.03),floor(q.y/.022))*3.1+seed);
+      vec3 alb=vec3(.07,.065,.065)*(.7+.6*st);
+      float jt=max(smoothstep(.2,0.,fract(q.y/.022)),smoothstep(.12,0.,fract(q.x/.03+.5*floor(q.y/.022))));
+      vec3 c=lit(alb,nF,shF,.8)*(1.-.5*jt);
+      vec3 c2=lit(alb,nS,shS,.8);
+      acc=over(vec4(c2*side,side),acc);
+      acc=over(vec4(c*a,a),acc);
+    }
+    float cap=box(vec2(d.x+.01,q.y-top-.012),vec2(.07,.018),px)*smoothstep(.07,.0,abs(d.x+.01)-.0);
+    cap=max(cap,box(vec2(d.x+.01,q.y-top-.01),vec2(.072,.014),px));
+    acc=over(vec4(snowLit(vec3(-fs*.3,.9,-.3),1.,.9)*cap,cap),acc);
+  }
+  /* 墙根的雪堆 */
+  {
+    float bx=q.x<0.?q.y-CK*(-q.x):q.y;
+    float ex=q.x<-CSD?(q.x+CSD)/.12:q.x>1.?(1.-q.x)/.1:0.;
+    float bh=(.06+.05*n1(q.x*11.+seed)+.025*n1(q.x*31.+seed))*(1.-ex*ex);
+    float inx=smoothstep(-CSD-.13,-CSD-.07,q.x)*smoothstep(1.12,1.07,q.x);
+    float a=smoothstep(bh+px,bh-px,bx)*smoothstep(-.035,-.01,bx)*inx;
+    float k=clamp(bx/max(bh,1e-3),0.,1.);
+    vec3 n=normalize(vec3(-fs*.25*(q.x<0.?1.:-.3),.25+k*.9,-.95+k*.55));
+    vec3 c=snowLit(n,1.,.6+.3*k)*.92;
+    float d1=length((q-vec2(w1.x,.0))/vec2(.38,.16));
+    float wl=on1*exp(-d1*d1);
+    if(cf.y>1.5){float d2=length((q-vec2(w2.x,0.))/vec2(.38,.16));wl+=on2*exp(-d2*d2);}
+    float d3=length((vec2(q.x,bx)-vec2(-.31,0.))/vec2(.3,.16));wl+=onS*exp(-d3*d3)*.7;
+    c+=WARM*SNOW*wl*.11;
+    warmAt=wl;
+    acc=over(vec4(c*a,a),acc);
+  }
+  return acc;
+}
+
+/* —— 雪坡（前后五层） —— */
+float dy(int i,float x){
+  if(i==0)return .034+.008*sin(x*5.3+1.)+.005*n1(x*11.);
+  if(i==1)return .07+.02*sin(x*3.1+2.4)+.01*n1(x*7.+3.);
+  if(i==2)return .135+.04*sin(x*2.2+.3)+.016*n1(x*5.+9.);
+  if(i==3)return .25+.065*sin(x*1.5+4.1)+.024*n1(x*3.+1.);
+  if(i==4)return .44+.09*sin(x*1.1+2.)+.034*n1(x*2.+5.);
+  return 9.;
+}
+float groundShadow(vec2 P){
+  vec2 G=vec2(P.x,1.)/max(P.y,.002);
+  float s=1.;
+  for(int i=0;i<16;i++){if(i>=uNS)break;s*=1.-.86*treeShadow(G,uSm[i]);}
+  for(int i=0;i<4;i++){vec4 pr=uPine[i];if(pr.z>0.)s*=1.-.8*treeShadow(G,pr);}
+  if(P.y<.06)for(int i=0;i<24;i++){if(i>=uNC)break;s*=1.-.85*cabShadow(G,uCab[i],uCabF[i]);}
+  return s;
+}
+vec3 windowGlowOnSnow(vec2 P){
+  vec3 g=vec3(0);
+  for(int i=0;i<24;i++){
+    if(i>=uNC)break;
+    vec4 cb=uCab[i];
+    float dx=(P.x-cb.x)/cb.z,dyy=(P.y-cb.y)/cb.z;
+    if(abs(dx)>2.5||dyy<-.3||dyy>1.5)continue;
+    g+=WARM*exp(-dx*dx/1.1-sq(max(dyy,0.)/.35)-sq(min(dyy,0.)/.08))*.035*clamp(uCabF[i].w,0.,1.);
+  }
+  return g;
+}
+vec4 snowMound(vec2 P,vec4 pr,float px){
+  float H=pr.z,W=pr.w*H;
+  float x=P.x-pr.x,v=pr.y-P.y;
+  float mw=W*.95,mh=H*.022+W*.035;
+  float k=x/mw;
+  float lm=n1(x/W*7.+pr.x*30.)*.6+n1(x/W*19.+pr.x*11.)*.4;
+  float top=mh*max(1.-k*k,0.)*(.55+.7*lm)-mh*.25;
+  float a=smoothstep(top+px,top-px,v)*smoothstep(-mh*.9,-mh*.45,v)*smoothstep(1.15,.8,abs(k));
+  if(a<=0.)return vec4(0);
+  float kv=clamp((v+mh*.45)/max(top+mh*.45,1e-4),0.,1.);
+  vec3 n=normalize(vec3(k*.5,.3+kv*.9,-.85+kv*.5));
+  float shd=1.-.7*smoothstep(-.3,.6,k);
+  return vec4(snowLit(n,shd,.55+.4*kv)*a,a);
+}
+
+/* —— 云杉：一层层轮生的枝条（前后遮挡），下垂的针叶枝、枝上蓬松的积雪团、
+        细碎的针叶边缘，左侧受月光、右侧自身阴影，树干只在缝隙里露出 —— */
+vec4 spruce(vec2 P,vec4 pr,float seed,float pxs){
+  float H=pr.z,W=pr.w*H;
+  float x=P.x-pr.x;
+  float v=pr.y-P.y;
+  float f=v/H;
+  if(f<-.05||f>1.04||abs(x)>W*1.3+pxs*3.)return vec4(0);
+  x-=H*.01*sin(f*2.3+seed)*f;
+  float nW=floor(12.+22.*clamp(H/.6,0.,1.));
+  float kc=floor((f-.03)/.96*nW);
+  vec4 back=vec4(0),front=vec4(0);
+  float det=clamp(W*.02/pxs,0.,1.);
+  for(int kk=-2;kk<=7;kk++){
+    float k=kc+float(kk);
+    if(k<0.||k>=nW)continue;
+    float hk=h11(k*7.13+seed);
+    float fk=.03+.96*(k+.5+.35*(hk-.5))/nW;
+    float vk=fk*H;
+    float Lk=W*(pow(max(1.-fk,0.),.88)*(.8+.32*h11(k*3.71+seed))+.03);
+    if(vk-Lk*1.15>v||vk+Lk*.3<v)continue;
+    for(int j=0;j<7;j++){
+      float fj=float(j);
+      float hj=h11(k*11.3+fj*5.7+seed);
+      float az=(fj+.55*hj)*.8976+k*2.39+seed;
+      float ca=cos(az),sa=sin(az);
+      float lx=Lk*ca*(.85+.25*h11(k*5.1+fj*3.3+seed));
+      if(abs(lx)<.22*Lk)lx=(ca<0.?-1.:1.)*.22*Lk;
+      float s=x/lx;
+      if(s<-.08||s>1.2)continue;
+      float al=abs(lx);
+      float sc=clamp(s,0.,1.);
+      float dr=(.34+.2*hj)*mix(1.3,.7,fk);
+      float dc=Lk*(dr*sc*sc-.10*sc*(1.-sc));
+      float th=Lk*(.2*pow(1.-sc,.6)+.05);
+      float vc=vk-dc;
+      float u=sc*al;
+      float strand=n1(u/(W*.016)+k*3.1+fj*1.7);
+      float vt=vc+th*.35+th*.12*(n1(u/(W*.03)+fj)-.5);
+      float cur=Lk*(.16+.14*hj)*smoothstep(.08,.45,sc)*(1.-smoothstep(.8,1.05,sc));
+      float hang=n1(u/(W*.011)+k*7.7+fj*2.3);
+      float vb=vc-th*.65-th*(.25+.55*strand*strand)*det-cur*(.35+.65*hang)*mix(.6,1.,det);
+      float tipE=1.+.07*(n1(v/(W*.02)+fj*3.)-.5)*det;
+      float ta=pxs/al;
+      float a=smoothstep(vt+pxs,vt-pxs,v)*smoothstep(vb-pxs,vb+pxs,v)*smoothstep(tipE+ta,tipE-ta,s)*smoothstep(-.06,0.,s);
+      /* 枝上的积雪团 */
+      float cl=n1(u/(W*.055)+k*5.+fj*9.);
+      float st=Lk*(.075+.09*cl)*smoothstep(.02,.2,sc)*(1.-smoothstep(.66,1.04,sc))*(.75+.5*hk);
+      float vs=vt+st;
+      float sa2=smoothstep(vs+pxs,vs-pxs,v)*smoothstep(vt-th*.25-pxs,vt-th*.25+pxs,v)*smoothstep(1.02,.9,s)*smoothstep(-.02,.06,s)*step(.001,st);
+      if(a<=0.&&sa2<=0.)continue;
+      float msh=1.-.88*smoothstep(-.25,.45,x/(Lk+1e-4));
+      msh*=.45+.55*smoothstep(-.1,.45,s*sign(-lx)+.3);
+      float ao=(.4+.6*smoothstep(0.,.55,sc))*(sa<0.?1.:.65);
+      float qn=clamp((v-vb)/max(vt-vb,1e-5),0.,1.);
+      float strands=mix(1.,.75+.45*n2(vec2(u/(W*.009)+fj*13.,v/(W*.05))),det);
+      vec3 n=normalize(vec3(sign(lx)*(.25+.5*sc),qn*1.4-.65,-.5+.35*sa));
+      float tx=mix(.75,.6+.8*n2(vec2(u/(W*.01),(v-vc)/(W*.03))+fj*7.),det);
+      vec3 alb=mix(vec3(.048,.072,.058),vec3(.066,.084,.060),hj)*tx;
+      float frost=smoothstep(.6,.9,n2(vec2(u,v)/(W*.03)+k))*det*.35;
+      vec3 c=lit(alb,n,msh,ao)*(1.-.5*(1.-qn))*strands;
+      c=mix(c,snowLit(n,msh,ao),frost*.45);
+      vec4 bo=vec4(c*a,a);
+      if(sa2>0.){
+        float qs=clamp((v-(vt-th*.25))/max(vs-vt+th*.25,1e-5),0.,1.);
+        float dcl=n1(u/(W*.055)+k*5.+fj*9.+.15)-cl;
+        vec3 sn=normalize(vec3(sign(lx)*dcl*2.-.1*sign(lx),qs*1.5-.35,-.9+.6*qs));
+        vec3 scol=snowLit(sn,msh*(.6+.4*qs),.55+.45*qs);
+        bo=over(vec4(scol*sa2,sa2),bo);
+      }
+      if(sa<0.)front=over(bo,front);else back=over(bo,back);
+    }
+  }
+  /* 树干 */
+  float tw=W*.045*(1.-f*.85)+pxs*.5;
+  float ta=smoothstep(tw+pxs,tw-pxs,abs(x))*smoothstep(1.,.95,f)*smoothstep(-.06,-.02,f);
+  vec4 tr=vec4(0);
+  if(ta>0.){
+    float xn=clamp(x/tw,-1.,1.);
+    vec3 n=vec3(xn,0.,-sqrt(1.-xn*xn));
+    vec3 alb=vec3(.05,.038,.03)*(.7+.6*n2(vec2(xn*3.,v/(W*.05))+seed));
+    tr=vec4(lit(alb,n,1.,.5)*ta,ta);
+  }
+  /* 树尖 */
+  float lw=W*.016*clamp((1.02-f)/.06,0.,1.)+pxs*.3;
+  float la=smoothstep(lw+pxs,lw-pxs,abs(x))*step(.94,f)*smoothstep(1.02,.99,f);
+  vec4 ld=vec4(lit(vec3(.045,.065,.05),vec3(-.3,.3,-.9),1.,.8)*la,la);
+  vec4 res=over(front,over(ld,over(tr,back)));
+  return res*smoothstep(-H*.012-pxs,-H*.012+pxs,v);
+}
+
 void main(){
   PX=1./uM;
   vec2 fc=vec2(gl_FragCoord.x,uRes.y-gl_FragCoord.y);
   vec2 P=vec2(fc.x-uRes.x*.5,fc.y-uHz)/uM;
-  vec3 c=sky(P);
+  vec3 skyc=sky(P);
+  vec3 c=skyc;
   vec3 hazeC=vec3(.05,.062,.105);
-  float e=.004;
-  float y1=rFar(P.x);
-  float m1=smoothstep(y1-PX,y1+PX,P.y);
-  if(m1>0.){float sl=(rFar(P.x+e)-rFar(P.x-e))/(2.*e*uMs);c=mix(c,mix(mtn(P,y1,sl,0.,1.),hazeC,.6),m1);}
-  float y2=rMid(P.x);
-  float m2=smoothstep(y2-PX,y2+PX,P.y);
-  if(m2>0.){float sl=(rMid(P.x+e)-rMid(P.x-e))/(2.*e*uMs);c=mix(c,mix(mtn(P,y2,sl,9.,1.5),hazeC,.3),m2);}
+  if(P.y<.012){
+    vec4 mt=mountains(P,skyc);
+    c=mix(c,mt.rgb,mt.a);
+  }
+  /* 远处两排森林 */
   float fb=-.004*uMs+(n1(P.x*4.+2.)-.5)*.006*uMs;
   float fr;
   float t1=trees(P,fb,.0042,.006*uMs,.015*uMs,3.,fr);
-  vec3 fcol=mix(vec3(.012,.016,.03),vec3(.05,.06,.09),fr);
+  vec3 fcol=mix(vec3(.012,.016,.03),vec3(.07,.08,.115),fr);
   fcol=mix(fcol,hazeC,.35);
   c=mix(c,fcol,max(t1,smoothstep(fb-PX,fb+PX,P.y)));
   float yp=.006+.003*n1(P.x*6.);
   float fr2;
   float t2=trees(P,yp+.001,.0062,.009*uMs,.024*uMs,11.,fr2);
-  vec3 fcol2=mix(vec3(.008,.011,.022),vec3(.06,.07,.105),fr2);
+  vec3 fcol2=mix(vec3(.008,.011,.022),vec3(.10,.11,.15),fr2);
   c=mix(c,fcol2,t2);
+  /* 谷底雪原 */
   float pl=smoothstep(yp-PX,yp+PX,P.y)*(1.-t2);
-  vec3 plain=mix(vec3(.065,.078,.125),vec3(.10,.115,.17),exp(-max(P.y-yp,0.)/.016));
-  c=mix(c,plain,pl);
-  c+=vec3(.04,.045,.07)*exp(-sq((P.y-.002)/.011))*(.55+.45*fbm(vec2(P.x*5.,P.y*30.)));
-  for(int i=0;i<12;i++){
+  if(pl>0.){
+    float tex=fbm(vec2(P.x*60.,P.y*260.));
+    vec3 n=normalize(vec3(0.,1.,-.18+(tex-.5)*.1));
+    vec3 pc=snowLit(n,groundShadow(P),.9)*.9;
+    pc=mix(pc,vec3(.10,.115,.17),exp(-max(P.y-yp,0.)/.016)*.55);
+    pc+=windowGlowOnSnow(P);
+    c=mix(c,pc,pl);
+  }
+  c+=vec3(.025,.03,.05)*exp(-sq((P.y-.002)/.009))*(.55+.45*fbm(vec2(P.x*5.,P.y*30.)));
+  /* 村子 */
+  for(int i=0;i<24;i++){
     if(i>=uNC)break;
-    vec4 cb=uCab[i];
-    float w=cb.z,h=w*.55,rh=w*.42,ov=w*.13;
-    vec2 q=P-cb.xy;
-    float body=smoothstep(PX,-PX,abs(q.x)-w*.5)*smoothstep(PX,-PX,max(q.y,-q.y-h));
-    float ry=-q.y-h;
-    float rw=(w*.5+ov)*(1.-ry/rh);
-    float roof=smoothstep(PX,-PX,abs(q.x)-rw)*smoothstep(-PX,PX,ry+PX*.5)*smoothstep(PX,-PX,ry-rh);
-    float chim=smoothstep(PX,-PX,abs(q.x-w*.22)-w*.06)*smoothstep(PX,-PX,abs(-q.y-h-rh*.62)-rh*.32);
-    vec3 bc=vec3(.016,.014,.018);
-    float win=smoothstep(PX*.5,-PX*.5,abs(q.x+w*.18*sign(cb.w-.5))-w*.09)*smoothstep(PX*.5,-PX*.5,abs(q.y+h*.48)-h*.17);
-    bc=mix(bc,vec3(.85,.42,.14)*.55,win);
-    c=mix(c,bc,body);
-    vec3 rc=q.x<0.?vec3(.20,.225,.32):vec3(.075,.088,.14);
-    rc*=.85+.3*smoothstep(rh,0.,ry);
-    c=mix(c,rc,max(roof,chim*.9));
+    float wa;
+    vec4 cc=cabin(P,uCab[i],uCabF[i],wa);
+    c=c*(1.-cc.a)+cc.rgb;
   }
-  for(int i=0;i<40;i++){
-    if(i>=uNL)break;
-    vec4 L=uLt[i];
-    float d=length((P-L.xy)*vec2(1.,1.6));
-    c+=vec3(1.,.52,.22)*L.w*(.009*exp(-d/.012)+.003*exp(-d/.05));
-  }
+  /* 雪坡 + 立在坡上的小云杉 */
   for(int i=0;i<5;i++){
     float fi=float(i);
     float b=dy(i,P.x);
     float m=smoothstep(b-PX,b+PX,P.y);
-    if(m<=0.)continue;
-    float sl=(dy(i,P.x+.01)-dy(i,P.x-.01))/.02;
-    float sc=.018+.028*fi*fi*.5;
-    float t=(P.y-b)/sc;
-    float tex=fbm(vec2(P.x*(36.-fi*6.),P.y*(52.-fi*8.)+fi*7.));
-    float lit=clamp(.62-sl*1.6,.12,1.);
-    vec3 cl=vec3(.135,.16,.24)*(.55+.45*lit),shd=vec3(.03,.04,.078),crest=vec3(.24,.27,.38);
-    vec3 dc=mix(cl,shd,smoothstep(0.,1.,t*.75+tex*.3));
-    dc+=crest*exp(-max(P.y-b,0.)/(.0022+.0012*fi))*(.35+.65*lit);
-    dc+=vec3(.07,.038,.016)*exp(-sq((P.x-.18)/.32))*exp(-fi*.9)*.55;
-    dc*=.92+.16*tex;
-    c=mix(c,dc,m);
+    if(m>0.){
+      float sl=(dy(i,P.x+.004)-dy(i,P.x-.004))/.008;
+      float sc=.018+.014*fi*fi;
+      float d=P.y-b;
+      float t=d/sc;
+      vec2 G=vec2(P.x,1.)/max(P.y,.002);
+      float fpz=PX/(P.y*P.y);
+      float rip=fbm(vec2(G.x*2.2,G.y*7.)+fi*3.);
+      float rfade=smoothstep(.5,.12,fpz*7.);
+      float face=1.6*exp(-t*1.1);
+      float und=n2(G*vec2(.35,1.1)+fi*5.)-.5;
+      vec3 n=normalize(vec3(sl*(1.6+face)+(rip-.5)*.5*rfade+und*.5,1.,-face-.12+(rip-.5)*.35*rfade+und*.3));
+      float ao=1.-.3*smoothstep(.6,2.2,t)*exp(-max(t-2.,0.)*.4);
+      float self=1.-.72*smoothstep(.1,1.3,face);
+      ao*=1.-.28*smoothstep(.2,1.5,face);
+      vec3 dc=snowLit(n,groundShadow(P)*self,ao);
+      dc+=vec3(.06,.07,.1)*exp(-d/(.0018+.001*fi))*(.4+.6*clamp(.6-sl,0.,1.));
+      dc+=vec3(.07,.038,.016)*exp(-sq((P.x-.18)/.32))*exp(-fi*.9)*.5;
+      if(i==0)dc+=windowGlowOnSnow(P);
+      c=mix(c,dc,m);
+    }
+    for(int k=0;k<16;k++){
+      if(k>=uNS)break;
+      vec4 pr=uSm[k];
+      float b0=dy(i,pr.x),b1=dy(i+1,pr.x);
+      if(pr.y<b0||pr.y>=b1)continue;
+      vec4 t=spruce(P,pr,float(k)*7.3+40.,PX);
+      float hz=clamp(.75-pr.y*3.2,0.,.55);
+      t.rgb=mix(t.rgb,hazeC*.8*t.a,hz);
+      c=c*(1.-t.a)+t.rgb;
+      vec4 mo=snowMound(P,pr,PX);
+      c=c*(1.-mo.a)+mo.rgb;
+    }
   }
-  for(int i=0;i<24;i++){
-    if(i>=uNS)break;
-    vec4 t=pine(P,uSm[i],float(i)*7.3+40.,PX);
-    c=c*(1.-t.a)+mix(t.rgb,hazeC*t.a,clamp(.9-uSm[i].z*5.,0.,.8));
-  }
+  /* 雪面上零星的冰晶闪点 */
   float gl=step(.9965,h21(floor(fc)))*step(.03,P.y);
   c+=vec3(.12,.13,.16)*gl;
   oFar=vec4(c,1.);
@@ -804,8 +1248,8 @@ void main(){
   for(int i=0;i<5;i++){
     vec4 pr=uPine[i];
     if(pr.z<=0.)continue;
-    vec4 t=pine(P,pr,float(i)*13.1+2.,PX*1.2);
-    nr=t+nr*(1.-t.a);
+    vec4 t=spruce(P,pr,float(i)*13.1+2.,PX);
+    nr=over(t,nr);
   }
   oNear=nr;
 }`;
@@ -890,7 +1334,7 @@ void main(){
   float h=a.z,rib=b.z;
   vec3 sp;
   for(int i=0;i<3;i++){vec3 L=normalize(L1+vec3(float(i-1)*.05,float(i-1)*-.02,0.));sp[i]=pow(max(dot(n,normalize(L+V)),0.),70.);}
-  float spW=pow(max(dot(n,normalize(L2+V)),0.),36.);
+  float spW=pow(max(dot(n,normalize(L2+V)),0.),90.);
   float nv=max(dot(n,V),0.);
   float fres=pow(1.-nv,4.);
   float rim=exp(sd/(.004+aa));
@@ -898,10 +1342,11 @@ void main(){
   vec2 suv=gl_FragCoord.xy/uRes+n.xy*(.012+.03*h);
   suv=an+(suv-an-vec2(0.,uMap.w))/uMap.x;
   vec3 bg=textureLod(uFar,suv,uFarLod).rgb*uExpo;
-  vec3 body=bg*.62+vec3(.30,.40,.62)*(.022+.06*h);
+  bg=mix(bg,vec3(dot(bg,vec3(.3,.5,.2)))*vec3(.8,.93,1.2),.72);
+  vec3 body=bg*.62+vec3(.30,.40,.62)*(.016+.05*h);
   vec3 col=body
     +sp*vec3(.95,1.,1.1)*(1.3+2.6*rib)
-    +spW*vec3(1.,.64,.34)*.6
+    +spW*vec3(1.,.7,.42)*(.25+.5*rib)
     +fres*vec3(.30,.40,.62)*.5
     +rim*vec3(.50,.64,.92)*.5;
   float front=grown*exp(-max(uG-path,0.)/.016)*(1.-smoothstep(.985,1.,uG));
@@ -910,7 +1355,7 @@ void main(){
   col+=wv*vec3(.86,.93,1.)*(.9+1.8*rib+1.2*rim);
   col+=vec3(.55,.68,1.)*uFar2*(.02+.55*rib+.32*rim);
   col*=1.+uFlash*(.7+2.2*rib+1.2*rim);
-  float alpha=vis*(.38+.32*rim)*(1.-.35*uFar2);
+  float alpha=vis*(.3+.42*rim+.1*rib)*(1.-.35*uFar2);
   o=vec4(col*vis,alpha);
   float rr=dot(vCp,vCp);
   o.rgb+=(uSeed*(exp(-rr/.00016)*1.5+.14*exp(-rr/.0014))+uNuc*(exp(-rr/.00014)*1.3+.16*exp(-rr/.0016)+.035*exp(-rr/.012)))*vec3(1.,.9,.74);
@@ -984,7 +1429,7 @@ void main(){
     c=landPx(aK.yz);
     rs=(1.3+1.4*aR.x)*k1;
     coc=uA*uDf;
-    I=aK.w*uEnv.z*(.965+.035*sin(uT*.6+aR.z*40.));
+    I=aK.w*uEnv.z*(.965+.035*sin(uT*.6+aR.z*40.))*(aR.w>.5?smoothstep(.07,.35,uDf):1.);
     col=mix(vec3(1.,.44,.15),vec3(1.,.64,.34),aR.y);
     p=1.1;
   }else if(kind==2){
@@ -1113,7 +1558,7 @@ let vaoFull, vaoHero, vaoPart, quadBuf, instBuf, instCount = 0;
 let texC0, texC1, fboC, cryTiles = 0, cryDone = false;
 const CRY = 2048, CRY_TILES = 8;
 let texFar, texNear, fboLand, landReady = false, landDirty = true, landTile = 0, BW = 0, BH = 0, landMeta = null;
-const LAND_TILES = 4;
+const LAND_TILES = 24;
 let texScene, fboScene, bloomD = [], bloomU = [];
 let W = 0, H = 0, M = 0, qUser = 1, qMax = 1;
 let glOK = !!gl, lost = false;
@@ -1197,26 +1642,47 @@ function layout(cssW, cssH) {
   const heroF = portrait ? .30 : .28;
   const yAt = f => (f - hz) * cssH / Mc;
   const yBot = (1 - hz) * cssH / Mc + .05;
-  const cabins = [[.07, .017, .026, .2], [.112, .013, .021, .8], [.152, .021, .031, .3], [.197, .015, .022, .7], [.236, .025, .028, .1], [.282, .017, .02, .9], [.322, .027, .025, .4], [-.12, .02, .021, .6], [-.26, .014, .016, .3], [.43, .018, .017, .7]];
+  /* 木屋：[x, 地面 y, 宽, 种子]，标记：[镜像, 正面窗数, 山墙窗+烟囱×2, 亮灯位] */
   const r = rng(29);
-  const lights = [];
-  cabins.forEach(([x, y, w, s]) => {
-    const h = w * .55;
-    lights.push([x - w * .18 * Math.sign(s - .5), y - h * .48, 5 + 10 * r() * r()]);
-  });
-  for (let i = 0; i < 14; i++) {
-    const x = lerp(-.75, .78, r()); if (Math.abs(x - .19) < .2) { i--; continue; }
-    lights.push([x, i % 3 === 0 ? -.012 - .04 * r() : .004 + .009 * r(), i % 3 === 0 ? 3 + 4 * r() : 1.6 + 3 * r()]);
+  const cabins = [], cabF = [], lights = [];
+  const addCab = (x, y, w, far) => {
+    const flip = r() < .22 ? 1 : 0, nf = r() < .45 ? 2 : 1, gw = r() < .5 ? 1 : 0, ch = r() < .75 ? 1 : 0;
+    let mask = 0;
+    if (r() < .9) mask |= 1; if (nf > 1 && r() < .8) mask |= 2; if (r() < .65) mask |= 4; if (gw && r() < .5) mask |= 8;
+    if (!mask) mask = 1;
+    cabins.push([x, y, w, r()]); cabF.push([flip, nf, gw + 2 * ch, mask]);
+    const fs = flip ? -1 : 1, P = (u, v) => [x + (u - .5) * w * fs, y - v * w];
+    const I = far ? 1.4 + 1.6 * r() : 3.2 + 4.5 * r();
+    const wins = [];
+    if (mask & 1) wins.push(P(nf > 1 ? .27 : .5, .29));
+    if (mask & 2) wins.push(P(.73, .29));
+    if (mask & 4) wins.push(P(-.31, .29 + .07 * .31));
+    if (mask & 8) wins.push(P(.5, .73));
+    wins.forEach(([wx, wy], i) => lights.push([wx, wy, I * (i === 3 ? .5 : 1), cabins.length - 1]));
+  };
+  [[.07, .017], [.112, .013], [.152, .021], [.197, .015], [.236, .025], [.282, .017], [.322, .027], [-.12, .02], [-.26, .014], [.43, .018]]
+    .forEach(([x, y]) => addCab(x, y, y * lerp(1.95, 2.25, r()), false));
+  for (let i = 0, tries = 0; i < 14 && tries < 600; tries++) {
+    const x = lerp(-.8, .82, r()), y = lerp(.0075, .0115, r());
+    if (Math.abs(x - .19) < .22 || cabins.some(([cx, cy, cw]) => Math.abs(cx - x) < cw * 1.6 + .02)) continue;
+    addCab(x, y, y * lerp(1.9, 2.2, r()), true); i++;
   }
+  const box = ([cx, cy, cw], [fl]) => [cx - cw * (fl ? .62 : 1.2), cx + cw * (fl ? 1.2 : .62), cy - cw * 1.1, cy + cw * .1];
+  for (let i = lights.length - 1; i >= 0; i--) {
+    const [lx, ly, , ci] = lights[i];
+    if (cabins.some((c, j) => j !== ci && c[1] > cabins[ci][1] && (b => lx > b[0] && lx < b[1] && ly > b[2] && ly < b[3])(box(c, cabF[j])))) lights.splice(i, 1);
+  }
+  const ord = cabins.map((c, i) => i).sort((a, b) => cabins[a][1] - cabins[b][1]);
+  const cabS = ord.map(i => cabins[i]), cabFS = ord.map(i => cabF[i]);
   const pines = [
-    [xl - .03, yBot, yBot - yAt(portrait ? .36 : .30), .16],
-    [xl + (portrait ? .14 : .17), yBot, yBot - yAt(portrait ? .55 : .52), .15],
-    [xr + .02, yBot, yBot - yAt(portrait ? .46 : .40), .16],
-    [xr - (portrait ? .1 : .14), yBot, yBot - yAt(portrait ? .63 : .60), .14],
+    [xl - .03, yBot, yBot - yAt(portrait ? .36 : .30), .2],
+    [xl + (portrait ? .14 : .17), yBot, yBot - yAt(portrait ? .55 : .52), .19],
+    [xr + .02, yBot, yBot - yAt(portrait ? .46 : .40), .2],
+    [xr - (portrait ? .1 : .14), yBot, yBot - yAt(portrait ? .63 : .60), .18],
     [0, 0, 0, 0]
   ];
   const small = [];
-  for (let i = 0, tries = 0; small.length < 9 && tries < 600; tries++) {
+  for (let i = 0, tries = 0; small.length < 11 && tries < 900; tries++) {
     const y = lerp(.05, Math.min(.36, yBot - .12), Math.pow(r(), 1.2));
     const side = small.length % 2 ? 1 : -1;
     const x = side < 0 ? lerp(xl + .12, -.12, r()) : lerp(.16, xr - .08, r());
@@ -1224,10 +1690,11 @@ function layout(cssW, cssH) {
     if (pines.some(([px, py, ph, pw]) => ph > 0 && Math.abs(x - px) < pw * ph * .8 + .06)) continue;
     if (small.some(([sx, sy]) => Math.abs(sx - x) < .06 && Math.abs(sy - y) < .06)) continue;
     const h = (.03 + .5 * (y - .03)) * lerp(.7, 1.3, r());
-    small.push([x, y, h, .26]);
+    small.push([x, y, h, lerp(.24, .3, r())]);
   }
+  small.sort((a, b) => a[1] - b[1]);
   const inPine = (x, y, pad) => pines.some(([px, py, ph, pw]) => { if (ph <= 0) return false; const f = (py - y) / ph; return f > -.02 && f < 1.02 && Math.abs(x - px) < pw * ph * (1 - f) * 1.08 + pad; });
-  return { portrait, hz, xl, xr, sky, ms, heroF, yAt, yBot, cabins, lights, pines, small, inPine };
+  return { portrait, hz, xl, xr, sky, ms, heroF, yAt, yBot, cabins: cabS, cabF: cabFS, lights, pines, small, inPine };
 }
 
 function buildInstances() {
@@ -1235,7 +1702,7 @@ function buildInstances() {
   const push = (a, b, c, d, k, e, f, g) => data.push(a, b, c, d, k, e, f, g);
   for (let i = 0; i < 2100; i++) push(r(), r(), r(), r(), 0, r(), r(), r());
   for (let i = 0; i < 34; i++) push(r(), r(), r(), r(), 6, r(), r(), r());
-  L.lights.forEach(([x, y, I]) => push(r(), r(), r(), r(), 1, x, y, I));
+  L.lights.forEach(([x, y, I]) => push(r(), r(), r(), L.inPine(x, y, .006) ? 1 : 0, 1, x, y, I));
   let n = 0;
   while (n < 230) {
     const x = lerp(L.xl, L.xr, r()), y = lerp(-L.hz * L.sky / L.hz, -.27 * L.ms, Math.pow(r(), .8));
@@ -1300,14 +1767,13 @@ function bakeLand(all) {
   gl.uniform1f(pr.u.uM, Mb);
   gl.uniform1f(pr.u.uHz, L.hz * BH);
   gl.uniform1f(pr.u.uMs, L.ms);
-  const cab = new Float32Array(48); L.cabins.forEach((c, i) => cab.set(c, i * 4));
-  gl.uniform4fv(pr.u.uCab, cab); gl.uniform1i(pr.u.uNC, L.cabins.length);
-  const lt = new Float32Array(160); L.lights.slice(0, 40).forEach(([x, y, I], i) => lt.set([x, y, 0, I], i * 4));
-  gl.uniform4fv(pr.u.uLt, lt); gl.uniform1i(pr.u.uNL, Math.min(40, L.lights.length));
+  const cab = new Float32Array(96), cabf = new Float32Array(96);
+  L.cabins.slice(0, 24).forEach((c, i) => { cab.set(c, i * 4); cabf.set(L.cabF[i], i * 4); });
+  gl.uniform4fv(pr.u.uCab, cab); gl.uniform4fv(pr.u.uCabF, cabf); gl.uniform1i(pr.u.uNC, Math.min(24, L.cabins.length));
   const pn = new Float32Array(20); L.pines.forEach((p, i) => pn.set(p, i * 4));
   gl.uniform4fv(pr.u.uPine, pn);
-  const sm = new Float32Array(96); L.small.slice(0, 24).forEach((p, i) => sm.set(p, i * 4));
-  gl.uniform4fv(pr.u.uSm, sm); gl.uniform1i(pr.u.uNS, Math.min(24, L.small.length));
+  const sm = new Float32Array(64); L.small.slice(0, 16).forEach((p, i) => sm.set(p, i * 4));
+  gl.uniform4fv(pr.u.uSm, sm); gl.uniform1i(pr.u.uNS, Math.min(16, L.small.length));
   gl.bindVertexArray(vaoFull);
   const th = Math.ceil(BH / LAND_TILES);
   do {
@@ -1433,7 +1899,7 @@ function render(t, pre, now) {
   gl.uniform1f(pp.u.uHdr, hdrScale);
   gl.uniformMatrix3fv(pp.u.uRot, false, rot);
   gl.uniform4f(pp.u.uMap, map[0], map[1], map[2], map[3]);
-  gl.uniform4f(pp.u.uEnv, 1, 1 - ss(20.5, 23.8, t), ss(1.6, 7.5, t) * (1 + .25 * ss(T.climax, T.climax + 1.5, t)), ss(24.2, 27.2, t));
+  gl.uniform4f(pp.u.uEnv, 1, 1 - ss(20.5, 23.8, t), ss(1.6, 7.5, t) * (1 + .25 * ss(T.climax, T.climax + 1.5, t)) * lerp(1, .3, rackU(t)), ss(24.2, 27.2, t));
   gl.uniform4f(pp.u.uRing, ringR, ringS, .07 * H, 0);
   gl.uniform1fv(pp.u.uBr, new Float32Array(GEO.sparkB));
   gl.uniform1fv(pp.u.uBt, new Float32Array(GEO.sparkT));
